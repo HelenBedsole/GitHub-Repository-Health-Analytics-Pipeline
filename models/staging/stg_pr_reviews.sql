@@ -3,7 +3,7 @@
 with source as (
 
     select *
-    from raw_pr_reviews
+    from {{ source('github_raw', 'raw_pr_reviews') }}
 
 ),
 

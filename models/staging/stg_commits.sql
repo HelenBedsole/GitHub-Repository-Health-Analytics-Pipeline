@@ -4,7 +4,7 @@
 with source as (
 
     select *
-    from raw_commits
+    from {{ source('github_raw', 'raw_commits') }}
 
 ),
 
