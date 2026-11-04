@@ -73,11 +73,11 @@ The DuckDB database can also be inspected directly using:
 
 The pipeline runtime depends on whether it is performing an initial historical extraction or an incremental update.
 
-The initial historical extraction took approximately 30 minutes based on my recollection. This run retrieved GitHub activity beginning January 1, 2024, across all three repositories.
+During a successful clean-clone run on November 4, 2026, the complete pipeline finished in approximately 7 minutes and 10 seconds, making 549 GitHub API requests. This included extracting historical activity beginning January 1, 2024, loading the data, running dbt, validating the results, calculating health scores, and generating the plots.
 
-Subsequent runs use saved database watermarks to retrieve recent activity, reducing the number of API requests and overall runtime. During the successful incremental run on November 4, 2026, the pipeline completed in approximately 27 seconds and made 12 GitHub API requests.
+During a separate incremental run on November 4, 2026, the pipeline completed in approximately 27 seconds and made 12 API requests.
 
-Runtime may vary depending on GitHub API response times, rate limits, and the amount of new repository activity.
+Runtime may vary depending on GitHub API response times, rate limits, and the amount of repository activity.
 
 ## Pipeline Architecture
 
@@ -157,21 +157,37 @@ This approach avoids repeating the entire extraction every time the pipeline run
 
 ### Resumability Evidence
 
-I tested resumability using a separate copy of the project containing previously saved NumPy JSON files without the `_LOADED` marker. When I ran the extraction task again, the pipeline recognized the existing pages and skipped them rather than downloading them again.
+I tested the pipeline's ability to recover from an interrupted extraction using a separate clean clone of the repository.
+
+First, I started the pipeline and manually interrupted it during the initial historical extraction using `Ctrl+C`. At the time of interruption, 81 JSON files had already been saved in `data/raw/`. The extraction had not reached the loading stage, so the `_LOADED` marker did not exist.
+
+I then restarted the pipeline using:
+
+```bash
+python -u main.py 2>&1 | tee resumed_run.log
+```
+
+The pipeline recognized that the previous extraction was incomplete and reused the JSON pages that had already been downloaded.
+
+Selected logs from the resumed run:
 
 ```text
 No completed load marker found. Resuming extraction.
-Using the original analysis window for initial extraction.
 
+Already saved, skipping: data/raw/networkx__networkx/commits/page_0001.json
+Already saved, skipping: data/raw/statsmodels__statsmodels/commits/page_0001.json
 Already saved, skipping: data/raw/numpy__numpy/commits/page_0001.json
-Already saved, skipping: data/raw/numpy__numpy/releases/page_0001.json
-Already saved, skipping: data/raw/numpy__numpy/releases/page_0002.json
-Already saved GraphQL pulls page 1: numpy/numpy
+Already saved, skipping: data/raw/numpy__numpy/commits/page_0002.json
 
+Total API requests this run: 468
 Finished in state Completed()
 ```
 
-This test confirmed that the extraction task can recognize and reuse previously saved REST and GraphQL pages. Since the test used a completed set of incremental pages, it demonstrates saved-page reuse rather than recovery from an interruption during the original historical extraction.
+The resumed run completed successfully, including loading the data, running dbt transformations and tests, validating the results, calculating health scores, and generating all three visualizations.
+
+For comparison, the uninterrupted clean-clone run made 549 API requests, while the resumed run made 468 requests. This difference is consistent with the pipeline reusing previously saved pages rather than downloading everything again.
+
+This test demonstrates that the pipeline can recover from an interruption during historical extraction without discarding previously collected data.
 
 ## Task 2: Loading Data into DuckDB
 
@@ -251,9 +267,9 @@ The commit, pull request, and review staging models also identify bot activity u
 
 ### Bot Detection Rule
 
-The pipeline identifies bot activity in the commit, pull request, and PR review staging models using the same two conditions. A record is flagged as a bot when the GitHub user's type is `Bot` or their username ends with `[bot]`.
+The pipeline identifies bot activity in the commit, pull request, PR review, and release staging models using the same two conditions. A record is flagged as a bot when the GitHub user's type is `Bot` or their username ends with `[bot]`.
 
-For commits, the rule checks the author information, while pull requests and reviews use the associated user information. This helps distinguish automated activity from human contributor activity when analyzing repository health.
+For commits and releases, the rule checks the author information, while pull requests and reviews use the associated user information. This helps distinguish automated activity from human contributor activity when analyzing repository health.
 
 ### Fact Models
 
@@ -493,19 +509,22 @@ Recorded request counts include:
 
 | Run | API requests |
 |---|---:|
+| Clean-clone historical run, November 4 | 549 |
 | Successful local incremental run, November 4 | 12 |
 | Successful manually triggered remote deployment | 549 |
 
-The remote run's final log reported:
+The clean-clone historical run completed successfully on November 4, 2026, making 549 API requests in approximately 7 minutes and 10 seconds.
+
+The final logs reported:
 
 ```text
 Total API requests this run: 549
 Finished in state Completed()
 ```
 
-The difference in request counts reflects the work performed by the individual executions and their available extraction state.
+The incremental run made only 12 API requests because it used previously saved data and database watermarks rather than repeating the full historical extraction.
 
-The original historical extraction request count was not preserved in the available logs. However, the pipeline's API request counter recorded 549 requests during the successful remote deployment and 12 requests during the November 4 incremental run. These counts reflect separate executions with different extraction states.
+These results demonstrate how the pipeline tracks API usage and reduces unnecessary requests during subsequent executions.
 
 ### Monthly Deployment
 
