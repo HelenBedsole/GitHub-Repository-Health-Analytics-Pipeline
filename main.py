@@ -906,6 +906,19 @@ def run_dbt():
     logger = task_logger("dbt")
     project_dir = Path(__file__).resolve().parent
 
+    # Install dbt package dependencies
+    deps = subprocess.run(
+        ["dbt", "deps"],
+        cwd=project_dir,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT
+    )
+    logger.info(deps.stdout)
+    if deps.returncode:
+        raise subprocess.CalledProcessError(deps.returncode, ["dbt", "deps"])
+
+    # Build dbt models and run tests
     result = subprocess.run(
         ["dbt", "build"],
         cwd=project_dir,
