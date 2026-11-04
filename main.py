@@ -108,11 +108,9 @@ def wait_for_rate_limit():
 def task_logger(name):
     logger = get_run_logger()
     base_logger = logger.logger
-
     log_dir = Path("logs")
     log_dir.mkdir(exist_ok=True)
     log_path = (log_dir / f"{name}.log").resolve()
-
     if not any(
         isinstance(h, logging.FileHandler)
         and Path(h.baseFilename) == log_path
@@ -123,7 +121,6 @@ def task_logger(name):
             logging.Formatter("%(asctime)s %(levelname)s %(message)s")
         )
         base_logger.addHandler(handler)
-
     return logger
 
 # HELPER FUNCTIONS
@@ -172,7 +169,6 @@ def fetch_data(url, params):
         if remaining is not None and reset is not None:
             if int(remaining) <= 10:
                 wait_seconds = int(reset) - int(time.time()) + 5
-
                 if wait_seconds > 0:
                     print(
                         f"Rate limit low ({remaining} remaining). "
@@ -187,23 +183,18 @@ def fetch_data(url, params):
                 print(f"Secondary rate limit. Waiting {wait_seconds} seconds...")
                 time.sleep(wait_seconds)
                 continue
-
             if remaining == "0" and reset is not None:
                 time.sleep(max(1, int(reset) - int(time.time()) + 5))
                 continue
-
         response.raise_for_status()
         return response
 
 @task(retries=3, retry_delay_seconds=10)
 def fetch_graphql(query, variables):
-
     url = "https://api.github.com/graphql"
-
     while True:
         wait_for_rate_limit()
         count_api_request()
-
         response = httpx.post(
             url,
             headers=headers,
@@ -213,32 +204,24 @@ def fetch_graphql(query, variables):
             },
             timeout=60
         )
-
         remaining = response.headers.get("X-RateLimit-Remaining")
         reset = response.headers.get("X-RateLimit-Reset")
         retry_after = response.headers.get("Retry-After")
-
         if response.status_code in (403, 429):
             if retry_after is not None:
                 wait_seconds = int(retry_after) + 1
                 print(f"Rate limited. Waiting {wait_seconds} seconds...")
                 time.sleep(wait_seconds)
                 continue
-
             if remaining == "0" and reset is not None:
                 wait_seconds = max(1, int(reset) - int(time.time()) + 5)
                 time.sleep(wait_seconds)
                 continue
-
         response.raise_for_status()
-
         result = response.json()
-
         if "errors" in result:
             raise ValueError(result["errors"])
-
         rate_limit = result["data"].get("rateLimit")
-
         if rate_limit:
             print(
                 f"GraphQL cost: {rate_limit['cost']} | "
@@ -250,7 +233,6 @@ def fetch_graphql(query, variables):
                 if wait_seconds:
                     print(f"GraphQL rate limit low. Waiting {wait_seconds:.0f} seconds...")
                     time.sleep(wait_seconds)
-
         return result["data"]
 
 PULL_REQUEST_QUERY = """
@@ -375,7 +357,6 @@ def save_page(repository, endpoint, page, response, data, pr_number=None):
         filename = f"pr_{pr_number}_page_{page:04d}.json"
     else:
         filename = f"page_{page:04d}.json"
-
     file_path = (
         raw_dir
         / repository.replace("/", "__")
@@ -383,7 +364,6 @@ def save_page(repository, endpoint, page, response, data, pr_number=None):
         / filename
     )
     file_path.parent.mkdir(parents=True, exist_ok=True)
-
     metadata = {
         "repo": repository,
         "endpoint": endpoint,
@@ -397,12 +377,9 @@ def save_page(repository, endpoint, page, response, data, pr_number=None):
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "data": data
     }
-
     temp_path = file_path.with_suffix(".tmp")
-
     with open(temp_path, "w") as file:
         json.dump(metadata, file, indent=2)
-
     temp_path.replace(file_path)
 
 def save_graphql_page(repository, endpoint, page, data, pr_number=None, next_cursor=None):
@@ -410,16 +387,13 @@ def save_graphql_page(repository, endpoint, page, data, pr_number=None, next_cur
         filename = f"pr_{pr_number}_page_{page:04d}.json"
     else:
         filename = f"page_{page:04d}.json"
-
     file_path = (
         raw_dir
         / repository.replace("/", "__")
         / endpoint
         / filename
     )
-
     file_path.parent.mkdir(parents=True, exist_ok=True)
-
     metadata = {
         "repo": repository,
         "endpoint": endpoint,
@@ -430,12 +404,9 @@ def save_graphql_page(repository, endpoint, page, data, pr_number=None, next_cur
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "data": data
     }
-
     temp_path = file_path.with_suffix(".tmp")
-
     with open(temp_path, "w") as file:
         json.dump(metadata, file, indent=2)
-
     temp_path.replace(file_path)
 
 def page_is_saved(repository, endpoint, page, pr_number=None):
@@ -443,21 +414,17 @@ def page_is_saved(repository, endpoint, page, pr_number=None):
         filename = f"pr_{pr_number}_page_{page:04d}.json"
     else:
         filename = f"page_{page:04d}.json"
-
     file_path = (
         raw_dir
         / repository.replace("/", "__")
         / endpoint
         / filename
     )
-
     if not file_path.exists():
         return False
-
     try:
         with open(file_path, "r") as file:
             saved_data = json.load(file)
-
         return (
             saved_data.get("repo") == repository
             and saved_data.get("page") == page
@@ -473,42 +440,33 @@ def extract_data():
     logger = task_logger("extract")
     window_start = "2024-01-01T00:00:00Z"
     load_state = []
-
     if db_path.exists():
         con = duckdb.connect(str(db_path), read_only=True)
-
         table_exists = con.execute("""
             SELECT COUNT(*)
             FROM information_schema.tables
             WHERE table_name = '_load_state'
         """).fetchone()[0]
-
         if table_exists:
             load_state = con.execute(
                 "SELECT repo, endpoint, latest_updated_at FROM _load_state"
             ).fetchall()
-
         con.close()
-
     watermarks = {
         (repo, endpoint): timestamp
         for repo, endpoint, timestamp in load_state
     }
-    
     previously_loaded = (raw_dir / "_LOADED").exists()
-
     if previously_loaded:
         import shutil
         shutil.rmtree(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
-
     if previously_loaded:
         print("Previous load completed. Starting incremental extraction.")
         print("Using saved database watermarks for incremental extraction.")
     else:
         print("No completed load marker found. Resuming extraction.")
         print("Using the original analysis window for initial extraction.")
-
 
     # Fetch commits and releases concurrently across repositories
     def extract_rest_repository(repository):
@@ -520,7 +478,6 @@ def extract_data():
                     params["since"] = watermark.isoformat() + "Z"
             url = f"{base_url}/{repository}/{endpoint}"
             page = 1
-
             while True:
                 if not previously_loaded and page_is_saved(repository, endpoint, page):
                     file_path = (
@@ -529,9 +486,7 @@ def extract_data():
                     )
                     with open(file_path, "r") as file:
                         saved = json.load(file)
-
                     print(f"Already saved, skipping: {file_path}")
-
                     if "next_url" in saved:
                         url = saved["next_url"]
                         if not url:
@@ -545,22 +500,17 @@ def extract_data():
                                 {"page": str(page + 1)}
                             )
                         )
-
                     page += 1
                     continue
-
                 response = fetch_data(url, params if page == 1 else None)
                 data = response.json()
                 save_page(repository, endpoint, page, response, data)
                 print(repository, f"page {page} {endpoint} saved:", len(data))
-
                 next_page = response.links.get("next")
                 if not next_page:
                     break
-
                 url = next_page["url"]
                 page += 1
-
     with ThreadPoolExecutor(max_workers=3) as executor:
         list(executor.map(extract_rest_repository, repositories))
 
@@ -569,7 +519,6 @@ def extract_data():
         owner, name = repository.split("/")
         pulls_watermark = watermarks.get((repository, "pulls")) if previously_loaded else None
         cutoff = pulls_watermark.isoformat() + "Z" if pulls_watermark else window_start
-
         cursor = None
         page = 1
         repository_complete = False
@@ -581,27 +530,20 @@ def extract_data():
                     raw_dir / repository.replace("/", "__")
                     / "pulls" / f"page_{page:04d}.json"
                 )
-
                 saved = read_json_file(file_path)
                 cursor = saved.get("next_cursor")
-
                 print(f"Already saved GraphQL pulls page {page}: {repository}")
-
                 if cursor is None:
                     repository_complete = True
                     break  # No more pages to fetch
-
                 page += 1
-
         if repository_complete:
             return
-
         while True:
             result = fetch_graphql(
                 PULL_REQUEST_QUERY,
                 {"owner": owner, "name": name, "cursor": cursor}
             )
-
             pulls = result["repository"]["pullRequests"]
             nodes = pulls["nodes"]
 
@@ -610,7 +552,6 @@ def extract_data():
                 pr for pr in nodes
                 if pr["createdAt"] >= window_start and pr["updatedAt"] >= cutoff
             ]
-
             converted_pulls = [convert_graphql_pull(pr) for pr in selected]
 
             # Save reviews for each selected PR
@@ -618,14 +559,12 @@ def extract_data():
                 pr_number = pr["number"]
                 reviews = pr["reviews"]
                 review_page = 1
-
                 while True:
                     converted_reviews = [
                         convert_graphql_review(review, repository, pr_number)
                         for review in reviews["nodes"]
                         if review["databaseId"] is not None
                     ]
-
                     save_graphql_page(
                         repository, "reviews", review_page,
                         converted_reviews,
@@ -633,10 +572,8 @@ def extract_data():
                         next_cursor=(reviews["pageInfo"]["endCursor"]
                              if reviews["pageInfo"]["hasNextPage"] else None)
                     )
-
                     if not reviews["pageInfo"]["hasNextPage"]:
                         break
-
                     more = fetch_graphql(
                         REVIEW_QUERY,
                         {
@@ -646,28 +583,21 @@ def extract_data():
                             "cursor": reviews["pageInfo"]["endCursor"]
                         }
                     )
-
                     reviews = more["repository"]["pullRequest"]["reviews"]
                     review_page += 1
-
             save_graphql_page(
                 repository, "pulls", page, converted_pulls,
                 next_cursor=(pulls["pageInfo"]["endCursor"]
                              if pulls["pageInfo"]["hasNextPage"] and
                              (not nodes or nodes[-1]["updatedAt"] >= cutoff) else None)
             )
-
             print(repository, f"GraphQL pulls page {page} saved:", len(converted_pulls))
-
             if not pulls["pageInfo"]["hasNextPage"] or (nodes and nodes[-1]["updatedAt"] < cutoff):
                 break
-
             cursor = pulls["pageInfo"]["endCursor"]
             page += 1
-
     with ThreadPoolExecutor(max_workers=3) as executor:
         list(executor.map(extract_graphql_repository, repositories))
-
 
 # DATABASE LOADING
 
@@ -677,9 +607,7 @@ def load_data():
 
     # Load the latest timestamps from the database to determine the watermark for incremental loading
     latest_timestamps = {}
-
     con = duckdb.connect(str(db_path))
-
     con.execute("""
         CREATE TABLE IF NOT EXISTS _load_state (
             repo VARCHAR,
@@ -689,17 +617,14 @@ def load_data():
             PRIMARY KEY (repo, endpoint)
         )
     """)
-
     existing_state = con.execute("""
         SELECT repo, endpoint, latest_updated_at
         FROM _load_state
     """).fetchall()
-
     for repo, endpoint, timestamp in existing_state:
         latest_timestamps[(repo, endpoint)] = (
             timestamp.isoformat() if timestamp is not None else None
         )
-
     for repo in repositories:
         for endpoint in endpoints:
             latest_timestamps.setdefault((repo, endpoint), None)
@@ -766,7 +691,6 @@ def load_data():
             PRIMARY KEY (repo, endpoint)
         )
     """)
-
     print("Raw data folder exists:", raw_dir.exists())
     # Load saved commit pages
     commit_files = list(raw_dir.glob("*/commits/*.json"))
@@ -842,7 +766,6 @@ def load_data():
             updated_at = review.get("submitted_at")
             timestamp_key = (repo, "reviews")
             current_latest = latest_timestamps.get(timestamp_key)
-
             if updated_at is not None:
                 if current_latest is None or updated_at > current_latest:
                     latest_timestamps[timestamp_key] = updated_at
@@ -895,7 +818,6 @@ def load_data():
             )
     for (repo, endpoint), latest_updated_at in latest_timestamps.items():
         update_load_state(con, repo, endpoint, latest_updated_at)
-
     con.close()
     (raw_dir / "_LOADED").touch()
 
@@ -936,7 +858,6 @@ def run_dbt():
 def validate_data():
     logger = task_logger("validate")
     con = duckdb.connect(str(db_path), read_only=True)
-
     try:
         print("\nStarting data validation...")
         raw_tables = {
@@ -973,19 +894,16 @@ def validate_data():
                 f"{len(json_records)} landed records verified."
             )
             logger.info(f"{endpoint}: PASS | {len(json_records)} landed records verified.")
-        
         staging_tables = {
             "raw_commits": "stg_commits",
             "raw_pull_requests": "stg_pull_requests",
             "raw_pr_reviews": "stg_pr_reviews",
             "raw_releases": "stg_releases"
         }
-
         for raw_table, staging_table in staging_tables.items():
             raw_count = con.execute(
                 f"SELECT COUNT(*) FROM {raw_table}"
             ).fetchone()[0]
-
             staging_count = con.execute(
                 f"SELECT COUNT(*) FROM {staging_table}"
             ).fetchone()[0]
@@ -994,7 +912,6 @@ def validate_data():
                     f"Row count mismatch: {raw_table} has {raw_count} rows "
                     f"but {staging_table} has {staging_count} rows."
                 )
-
             print(
                 f"{raw_table}: {raw_count:,} raw rows | "
                 f"{staging_table}: {staging_count:,} staging rows"
@@ -1009,14 +926,12 @@ def validate_data():
               AND commits = 0
             ORDER BY repo, month
         """).fetchall()
-
         if missing_months:
             raise ValueError(
                 f"Monthly completeness check failed. "
                 f"{len(missing_months)} repo-months have no commits: "
                 f"{missing_months}"
             )
-
         print("Monthly completeness: PASS | All repos have commits "
               "in every complete month.")
         logger.info("Monthly completeness: PASS")
@@ -1028,9 +943,7 @@ def validate_data():
             WHERE hours_to_merge > 8760
             ORDER BY hours_to_merge DESC
         """).fetchall()
-
         print("\nPRs taking more than one year to merge:")
-
         if long_merges:
             for repo, number, hours in long_merges:
                 print(
@@ -1039,7 +952,6 @@ def validate_data():
                 )
         else:
             print("None found.")
-
         logger.info(f"Merge outliers (cutoff: 365 days): {long_merges}")
 
         # Identify unusually high weekly commit counts
@@ -1070,10 +982,7 @@ def validate_data():
             WHERE w.commits > s.q3 + 1.5 * (s.q3 - s.q1)
             ORDER BY w.repo, w.week
         """).fetchall()
-
         print("\nUnusually high weekly commit counts (IQR method):")
-        
-
         if commit_outliers:
             for repo, week, commits, cutoff in commit_outliers:
                 print(
@@ -1082,7 +991,6 @@ def validate_data():
                 )
         else:
             print("None found.")
-        
         logger.info(f"Weekly commit outliers (IQR cutoff): {commit_outliers}")
 
         # Descriptive statistics by repository
@@ -1101,9 +1009,7 @@ def validate_data():
             GROUP BY p.repo, h.commits_per_week, h.releases_per_year
             ORDER BY p.repo
         """).fetchall()
-
         print("\nDescriptive statistics by repository:")
-
         for row in descriptive_stats:
             (
                 repo,
@@ -1114,7 +1020,6 @@ def validate_data():
                 commits_week,
                 releases_year
             ) = row
-
             print(f"\n{repo}")
             print(f"  Median time to first review: {median_review:.1f} hours")
             print(f"  90th percentile time to first review: {p90_review:.1f} hours")
@@ -1122,7 +1027,6 @@ def validate_data():
             print(f"  90th percentile time to merge: {p90_merge:.1f} hours")
             print(f"  Commits per week: {commits_week:.2f}")
             print(f"  Releases per year: {releases_year:.2f}")
-        
             logger.info(
                     f"{repo} | Median review: {median_review:.1f} hrs | "
                     f"P90 review: {p90_review:.1f} hrs | "
@@ -1131,7 +1035,6 @@ def validate_data():
                     f"Commits/week: {commits_week:.2f} | "
                     f"Releases/year: {releases_year:.2f}"
                 )
-
     finally:
         con.close()
 
@@ -1140,10 +1043,7 @@ def validate_data():
 @task(log_prints=True)
 def calculate_health_scores():
     logger = task_logger("model")
-
-
     con = duckdb.connect(str(db_path))
-
     try:
         metrics = con.execute("""
             SELECT
@@ -1156,7 +1056,6 @@ def calculate_health_scores():
             FROM mart_health_inputs
             ORDER BY repo
         """).fetchall()
-
         metric_directions = {
             "merge_rate": "higher",
             "stale_pr_pct": "lower",
@@ -1174,47 +1073,34 @@ def calculate_health_scores():
         normalized_scores = {
             row[0]: {} for row in metrics
         }
-
         for metric, values in metric_values.items():
             min_value = min(values)
             max_value = max(values)
-
             for index, value in enumerate(values):
                 if max_value == min_value:
                     score = 0.5
-
                 elif metric_directions[metric] == "higher":
                     score = (value - min_value) / (max_value - min_value)
-
                 else:
                     score = (max_value - value) / (max_value - min_value)
-
                 repo = metrics[index][0]
                 normalized_scores[repo][metric] = score
-        
         health_scores = {}
-
         for repo, scores in normalized_scores.items():
-
             throughput_score = scores["merge_rate"]
-
             backlog_score = scores["stale_pr_pct"]
-
             responsiveness_score = (
                 scores["pct_reviewed_within_7d"]
                 + scores["median_hours_to_merge"]
                 + scores["first_review_trend"]
             ) / 3
-
             overall_score = sum(scores.values()) / 5
-
             health_scores[repo] = {
                 "throughput": throughput_score,
                 "backlog": backlog_score,
                 "responsiveness": responsiveness_score,
                 "overall": overall_score
             }
-
         ranked_repos = sorted(
             health_scores.items(),
             key=lambda item: item[1]["overall"],
@@ -1222,10 +1108,8 @@ def calculate_health_scores():
         )
         print("\nREPOSITORY HEALTH RANKINGS")
         logger.info("REPOSITORY HEALTH RANKINGS")
-
         print("-" * 90)
         logger.info("-" * 90)
-
         header = (
             f"{'Rank':<8}"
             f"{'Repository':<30}"
@@ -1234,15 +1118,11 @@ def calculate_health_scores():
             f"{'Backlog':<12}"
             f"{'Responsiveness':<16}"
         )
-
         print(header)
         logger.info(header)
-
         print("-" * 90)
         logger.info("-" * 90)
-
         for rank, (repo, scores) in enumerate(ranked_repos, start=1):
-
             line = (
                 f"{rank:<8}"
                 f"{repo:<30}"
@@ -1251,10 +1131,8 @@ def calculate_health_scores():
                 f"{scores['backlog']:<12.3f}"
                 f"{scores['responsiveness']:<16.3f}"
             )
-
             print(line)
             logger.info(line)
-        
         con.execute("""
             CREATE OR REPLACE TABLE repo_health_scores (
                 rank INTEGER,
@@ -1265,7 +1143,6 @@ def calculate_health_scores():
                 responsiveness_score DOUBLE
             )
         """)
-
         for rank, (repo, scores) in enumerate(ranked_repos, start=1):
             con.execute("""
                 INSERT INTO repo_health_scores
@@ -1278,7 +1155,6 @@ def calculate_health_scores():
                 scores["backlog"],
                 scores["responsiveness"]
             ])
-
     finally:
         con.close()
 
@@ -1287,10 +1163,7 @@ def calculate_health_scores():
 @task(log_prints=True)
 def plot_dimension_profile():
     logger = task_logger("plot")
-
-
     con = duckdb.connect(str(db_path), read_only=True)
-
     try:
         results = con.execute("""
             SELECT
@@ -1303,53 +1176,39 @@ def plot_dimension_profile():
             FROM repo_health_scores
             ORDER BY rank
         """).fetchall()
-
     finally:
         con.close()
-
     dimensions = {
         "Throughput": 3,
         "Backlog": 4,
         "Responsiveness": 5
     }
-
     fig, axes = plt.subplots(1, 3, figsize=(16, 6))
-
     labels = [
         f"{rank}. {repo.split('/')[0]} ({overall:.3f})"
         for rank, repo, overall, _, _, _ in results
     ]
-
     for ax, (dimension, column_index) in zip(axes, dimensions.items()):
-
         scores = [row[column_index] for row in results]
         colors = [repo_colors[row[1]] for row in results]
-
         ax.barh(labels, scores, color=colors)
-
         ax.set_title(dimension)
         ax.set_xlim(0, 1)
         ax.set_xlabel("Normalized score (0–1)")
         ax.invert_yaxis()
-
     fig.suptitle(
         "Repository Health Dimension Profile",
         fontsize=16
     )
-
     plt.tight_layout()
-
     plots_dir = Path("plots")
     plots_dir.mkdir(exist_ok=True)
-
     fig.savefig(
         plots_dir / "dimension_profile.png",
         dpi=300,
         bbox_inches="tight"
     )
-
     plt.close(fig)
-
     logger.info("Saved dimension profile chart.")
 
 # TRENDS OVER TIME PLOT
@@ -1357,10 +1216,7 @@ def plot_dimension_profile():
 @task(log_prints=True)
 def plot_trends_over_time():
     logger = task_logger("plot")
-
-
     con = duckdb.connect(str(db_path), read_only=True)
-
     try:
         results = con.execute("""
             SELECT
@@ -1372,30 +1228,22 @@ def plot_trends_over_time():
             FROM mart_repo_monthly
             ORDER BY month, repo
         """).fetchall()
-
     finally:
         con.close()
-
     fig, axes = plt.subplots(3, 1, figsize=(14, 12), sharex=True)
-
     metrics = [
         ("Median First Review Time", 2, "Hours"),
         ("Median Time to Merge", 3, "Hours"),
         ("Monthly Commits", 4, "Number of commits")
     ]
-
     for ax, (title, column_index, y_label) in zip(axes, metrics):
-
         for repo in repositories:
-
             repo_data = [
                 row for row in results
                 if row[0] == repo
             ]
-
             months = [row[1] for row in repo_data]
             values = [row[column_index] for row in repo_data]
-
             ax.plot(
                 months,
                 values,
@@ -1404,7 +1252,6 @@ def plot_trends_over_time():
                 marker="o",
                 markersize=3
             )
-
         ax.set_title(title)
         ax.set_ylabel(y_label)
         ax.grid(True, alpha=0.3)
@@ -1412,34 +1259,25 @@ def plot_trends_over_time():
     axes[0].set_yscale("symlog", linthresh=10)
     axes[0].set_ylim(bottom=0)
     axes[-1].set_xlabel("Month")
-
     fig.suptitle(
         "Repository Trends Over Time",
         fontsize=16
     )
-
     plt.tight_layout()
-
     plots_dir = Path("plots")
     plots_dir.mkdir(exist_ok=True)
-
     fig.savefig(
         plots_dir / "trends_over_time.png",
         dpi=300,
         bbox_inches="tight"
     )
-
     plt.close(fig)
-
     logger.info("Saved trends over time chart.")
 
 @task(log_prints=True)
 def plot_relationships():
     logger = task_logger("plot")
-
-
     con = duckdb.connect(str(db_path), read_only=True)
-
     try:
         results = con.execute("""
             SELECT
@@ -1455,14 +1293,10 @@ def plot_relationships():
             WHERE m.is_partial_month = FALSE
             GROUP BY h.repo, h.merge_rate
         """).fetchall()
-
     finally:
         con.close()
-
     fig, ax = plt.subplots(figsize=(10, 6))
-
     for repo, review_hours, merge_rate, avg_contributors in results:
-
         ax.scatter(
             review_hours,
             merge_rate * 100,
@@ -1475,7 +1309,6 @@ def plot_relationships():
     ax.set_title("Repository Health: Review Time, Merge Rate, and Contributors")
     ax.set_xlabel("Median Time to First Review (hours)")
     ax.set_ylabel("Merge Rate (%)")
-
     ax.legend(
         title="Repository",
         loc="upper left",
@@ -1483,7 +1316,6 @@ def plot_relationships():
         markerscale=0.4
     )
     ax.grid(True, alpha=0.3)
-
     plt.tight_layout()
     ax.text(
         0.02, 0.02,
@@ -1493,15 +1325,12 @@ def plot_relationships():
     )
     plots_dir = Path("plots")
     plots_dir.mkdir(exist_ok=True)
-
     fig.savefig(
         plots_dir / "relationships.png",
         dpi=300,
         bbox_inches="tight"
     )
-
     plt.close(fig)
-
     logger.info("Saved relationship plot.")
 
 # GITHUB EXTRACTION PIPELINE
@@ -1511,7 +1340,6 @@ def github_pipeline():
     global api_requests # Declare api_requests as global to reset it at the start of the pipeline
     with api_lock: # Ensure thread safety when resetting the counter
         api_requests = 0 # Reset the API request counter at the start of the pipeline
-
     extract_data()
     load_data()
     run_dbt()
@@ -1520,7 +1348,6 @@ def github_pipeline():
     plot_dimension_profile()
     plot_trends_over_time()
     plot_relationships()
-
     get_run_logger().info(f"Total API requests this run: {api_requests}") # Log the total number of API requests made during this run
 
 # OPTIONAL API COMPARISON (run with: python main.py --compare)
@@ -1529,7 +1356,6 @@ def compare_apis():
     # Compare the same 20 most recently updated PRs, with up to 10 reviews per PR.
     repository = "networkx/networkx"
     sample_size = 20
-
     def measure_rest():
         starting_requests = api_requests
         started = time.perf_counter()
@@ -1546,7 +1372,6 @@ def compare_apis():
             )
             reviews += len(response.json())
         return api_requests - starting_requests, time.perf_counter() - started, len(pulls), reviews
-
     def measure_graphql():
         starting_requests = api_requests
         started = time.perf_counter()
@@ -1557,7 +1382,6 @@ def compare_apis():
         pulls = result["repository"]["pullRequests"]["nodes"]
         reviews = sum(len(pr["reviews"]["nodes"]) for pr in pulls)
         return api_requests - starting_requests, time.perf_counter() - started, len(pulls), reviews
-
     rest = measure_rest()
     graphql = measure_graphql()
     print("\nREST vs GraphQL | networkx/networkx | 20 recent PRs, up to 10 reviews each")
@@ -1592,7 +1416,6 @@ def deploy_monthly_pipeline():
             "memory_limit": "4Gi",
         },
     )
-
 
 # RUN PIPELINE OR OPTIONAL COMMANDS
 
