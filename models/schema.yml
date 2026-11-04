@@ -1,0 +1,195 @@
+
+version: 2
+
+models:
+
+  # STAGING MODELS
+
+  - name: stg_commits
+    description: "Cleaned and structured GitHub commit data."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - sha
+    columns:
+      - name: repo
+        data_tests:
+          - not_null
+      - name: sha
+        description: "Unique commit SHA within each repository."
+        data_tests:
+          - not_null
+
+  - name: stg_pull_requests
+    description: "Cleaned and structured GitHub pull request data."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - number
+    columns:
+      - name: repo
+        data_tests:
+          - not_null
+      - name: number
+        description: "GitHub pull request number."
+        data_tests:
+          - not_null
+      - name: state
+        description: "Current state of the pull request."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed']
+
+  - name: stg_pr_reviews
+    description: "Cleaned and structured GitHub pull request review data."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - id
+      - relationships:
+          arguments:
+            to: ref('stg_pull_requests')
+            field: repo_pr_key
+            column_name: repo_pr_key
+    columns:
+      - name: repo
+        data_tests:
+          - not_null
+      - name: id
+        description: "Unique review identifier within each repository."
+        data_tests:
+          - not_null
+      - name: pr_number
+        description: "Pull request number associated with the review."
+        data_tests:
+          - not_null
+      - name: state
+        description: "Submitted review decision."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - APPROVED
+                  - CHANGES_REQUESTED
+                  - COMMENTED
+                  - DISMISSED
+
+  - name: stg_releases
+    description: "Cleaned and structured published GitHub releases."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - id
+    columns:
+      - name: repo
+        data_tests:
+          - not_null
+      - name: id
+        description: "Unique release identifier within each repository."
+        data_tests:
+          - not_null
+
+  # FACT MODELS
+
+  - name: fct_pull_requests
+    description: "Pull request facts including review, merge, closure, and staleness metrics."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - number
+    columns:
+      - name: repo
+        data_tests:
+          - not_null
+      - name: number
+        data_tests:
+          - not_null
+      - name: state
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['open', 'closed']
+
+  - name: fct_releases
+    description: "Published release facts including time between consecutive releases."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - id
+    columns:
+      - name: repo
+        data_tests:
+          - not_null
+      - name: id
+        data_tests:
+          - not_null
+
+  # AGGREGATE MARTS
+
+  - name: mart_repo_monthly
+    description: "Monthly repository activity, pull request, contributor, and merge metrics."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - repo
+              - month
+    columns:
+      - name: repo
+        description: "GitHub repository."
+        data_tests:
+          - not_null
+      - name: month
+        description: "Month represented by the aggregated metrics."
+        data_tests:
+          - not_null
+      - name: prs_opened
+        description: "Number of pull requests opened during the month."
+      - name: prs_merged
+        description: "Number of pull requests merged during the month."
+      - name: prs_closed_unmerged
+        description: "Number of pull requests closed without merging during the month."
+      - name: merge_ratio
+        description: "Share of closed pull requests that were merged."
+      - name: median_first_review_hours
+        description: "Median time to first review for pull requests opened during the month."
+      - name: median_merge_hours
+        description: "Median time to merge for pull requests merged during the month."
+      - name: commits
+        description: "Number of commits during the month."
+      - name: active_contributors
+        description: "Distinct non-bot pull request authors during the month."
+      - name: is_partial_month
+        description: "Indicates whether the month is the current, potentially incomplete month."
+
+  - name: mart_health_inputs
+    description: "Repository-level normalized metrics used for repository health analysis."
+    columns:
+      - name: repo
+        description: "GitHub repository."
+        data_tests:
+          - not_null
+          - unique
+      - name: commits_per_week
+        description: "Average number of commits per week."
+      - name: pct_reviewed_within_7d
+        description: "Share of eligible pull requests reviewed within seven days."
+      - name: median_hours_to_merge
+        description: "Median number of hours required to merge a pull request."
+      - name: commit_trend
+        description: "Slope of monthly commit activity over time."
+      - name: releases_per_year
+        description: "Average number of published releases per year."
