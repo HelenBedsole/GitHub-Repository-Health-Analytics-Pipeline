@@ -19,6 +19,13 @@ staged as (
         json_extract_string(payload, '$.prerelease')::BOOLEAN as prerelease,
         json_extract_string(payload, '$.draft')::BOOLEAN as draft,
 
+        case
+            when json_extract_string(payload, '$.author.type') = 'Bot'
+            or json_extract_string(payload, '$.author.login') like '%[bot]'
+            then true
+            else false
+        end as is_bot,
+
         fetched_at
 
     from source
@@ -30,7 +37,8 @@ select
     id,
     tag_name,
     published_at,
-    prerelease
+    prerelease,
+    is_bot
 
 from staged
 
