@@ -1335,7 +1335,7 @@ def plot_relationships():
 
 # GITHUB EXTRACTION PIPELINE
 
-@flow
+@flow(name="nnb2pr-github-pipeline")
 def github_pipeline():
     global api_requests # Declare api_requests as global to reset it at the start of the pipeline
     with api_lock: # Ensure thread safety when resetting the counter
